@@ -7,6 +7,7 @@ const KINDS: Record<string, HookEventKind> = {
   SessionStart: "session_start",
   SubagentStart: "subagent_start",
   PreToolUse: "pre_tool",
+  PreSkillShellCommand: "pre_tool",
   PermissionRequest: "permission",
   PostToolBatch: "post_tool_batch",
   UserPromptSubmit: "user_prompt",
@@ -23,6 +24,8 @@ export const claudeHookSpecs: HookSpec[] = [
   { event: "PermissionRequest", timeout: 20, onFailure: "block", statusMessage: "Checking spend cap" },
   { event: "PostToolBatch", timeout: 20, onFailure: "block", statusMessage: "Checking spend cap" },
   { event: "UserPromptSubmit", timeout: 15, onFailure: "block", statusMessage: "Checking spend cap" },
+  // Installed only on Claude Code 2.1.332+. Older settings files that name this event open a dialog at start.
+  { event: "PreSkillShellCommand", timeout: 20, onFailure: "block", statusMessage: "Checking spend cap" },
   { event: "Stop", timeout: 20, statusMessage: "Checking spend cap" },
   { event: "SubagentStop", timeout: 20, statusMessage: "Checking spend cap" },
   { event: "SubagentStart", timeout: 10 },
@@ -39,6 +42,7 @@ export const claudeAdapter: AgentAdapter = {
   limitations: [
     "The transcript is written asynchronously, so a hook can be one model call behind. That call is already billed.",
     "Tool calls already in flight when the cap trips still finish. The next PreToolUse is denied and continue:false stops the loop.",
+    "Shell commands a skill injects while it loads skip PreToolUse. PreSkillShellCommand stops that load once the cap is spent, and init writes it only when claude --version is 2.1.332 or newer.",
     "Dollar amounts are first-party API list price. Claude Pro and Max are not invoiced from this table.",
     "Stop must not use decision:block. In Claude Code that field means keep working, which would spend more.",
     "A subagent cap follows hook agent_id and agent_transcript_path. Sidechain rows that exist only inside the parent transcript count toward the session total, not a separate subagent cap.",
@@ -75,7 +79,14 @@ function renderClaude(event: NormalizedEvent, decision: Decision): HookOutput {
   if (decision.action === "warn") {
     if (event.kind === "session_end" || event.kind === "observe") return silent();
     const body: Record<string, unknown> = { systemMessage: reason };
-    if (decision.additionalContext && event.kind !== "stop" && event.kind !== "subagent_stop") {
+    // PreSkillShellCommand accepts a PreToolUse decision, not additionalContext. An unknown field
+    // fails schema validation, and onFailure:"block" would then refuse the command on a warning.
+    if (
+      decision.additionalContext &&
+      event.kind !== "stop" &&
+      event.kind !== "subagent_stop" &&
+      event.rawEvent !== "PreSkillShellCommand"
+    ) {
       body.hookSpecificOutput = {
         hookEventName: event.rawEvent,
         additionalContext: decision.additionalContext,
@@ -84,13 +95,16 @@ function renderClaude(event: NormalizedEvent, decision: Decision): HookOutput {
     return jsonOutput(body, true);
   }
   if (event.kind === "pre_tool") {
+    // PreSkillShellCommand reuses the PreToolUse decision shape. continue:false stops the skill
+    // load, so none of its injected commands run. permissionDecision deny covers one command.
+    const hookEventName = event.rawEvent === "PreSkillShellCommand" ? "PreSkillShellCommand" : "PreToolUse";
     return jsonOutput(
       {
         continue: false,
         stopReason: reason,
         systemMessage: reason,
         hookSpecificOutput: {
-          hookEventName: "PreToolUse",
+          hookEventName,
           permissionDecision: "deny",
           permissionDecisionReason: reason,
         },

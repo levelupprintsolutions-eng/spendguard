@@ -96,13 +96,22 @@ The host-specific response is what actually stops the agent:
 | --- | --- | --- |
 | `PreToolUse` | `permissionDecision: "deny"` and `continue: false` | Refuses the tool call and stops the loop |
 | `PermissionRequest` | `behavior: "deny"` and `continue: false` | Denies the approval |
-| `PostToolBatch` | `continue: false` | Stops before the next model call |
+| `PostToolBatch` | `continue: false` | Stops before the next model call, including a batch whose calls were refused before they ran |
 | `UserPromptSubmit` | `decision: "block"` and `continue: false` | Rejects the prompt |
+| `PreSkillShellCommand` | `permissionDecision: "deny"` and `continue: false` | Stops a skill or slash command while it loads, before its injected shell commands run. Installed on Claude Code 2.1.332 and newer |
 | `Stop`, `SubagentStop` | `continue: false` only | Ends the turn |
 
-`Stop` must not receive `decision: "block"`. In Claude Code and Codex that value means "do not stop; keep working", and the model would spend another turn. Exit code 2 on `Stop` has the same effect. The hook exits 0 and prints `continue: false`.
+`Stop` must not receive `decision: "block"`. In Claude Code and Codex that value means "do not stop; keep working", and the model would spend another turn. Exit code 2 on `Stop` has the same effect. The hook exits 0 and prints `continue: false`. `Stop` and `SubagentStop` are installed without `onFailure: "block"` for the same reason: a failed Stop hook that blocks the stop would keep the model working.
 
-`PreToolUse`, `PermissionRequest`, and `UserPromptSubmit` are installed with `onFailure: "block"`. If the hook crashes, the price table cannot be read, or the process cannot start, Claude Code blocks the action instead of letting it through. `spendguard uninstall` is the way out if a bug ever wedges the session.
+`PreToolUse`, `PermissionRequest`, `PostToolBatch`, `UserPromptSubmit`, and `PreSkillShellCommand` are installed with `onFailure: "block"`. If the hook crashes, the price table cannot be read, or the process cannot start, Claude Code blocks the action instead of letting it through. `spendguard uninstall` is the way out if a bug ever wedges the session. A warning on `PreSkillShellCommand` is `systemMessage` only. That event does not accept `additionalContext`, and an unrecognized field would count as a hook failure.
+
+## Claude Code compatibility
+
+Checked against the Claude Code changelog and [hooks reference](https://code.claude.com/docs/en/hooks) for **2.1.328 through 2.1.332** (30 November 2026). `onFailure: "block"` has been the fail-closed switch for command hooks since 2.1.295. This suite pins the settings and the hook decisions. It does not launch those Claude Code builds.
+
+- **2.1.328.** Managed `PostToolUse` hooks no longer run for a call that was refused before it ran. `PostToolBatch` receives most of those calls, and the batch does not mark them as refused. Spend is the assistant rows in the transcript, one row per message id. The batch bills that row once. A `tool_response` in the batch, or a `PostToolUse` for a call that did run, is not a second request. The next assistant row is picked up on the following `PostToolBatch` even when `PostToolUse` never fired. Code Mode also stopped running `UserPromptSubmit` on a script's output. The hook still rejects a person's prompt when the cap is spent.
+- **2.1.329.** In Code Mode, a `PreToolUse` hook that errors no longer refuses the tool call unless the hook sets `"onFailure": "block"` (command, HTTP, or MCP tool hooks). The installed enforcing hooks set that.
+- **2.1.332.** `PreSkillShellCommand` can refuse shell commands a skill or slash command injects while it loads. Those commands never reach `PreToolUse`. When the cap is already spent, the hook returns `continue: false`, which fails the skill load before any injected command runs. `spendguard init` runs `claude --version` and writes this hook only for 2.1.332 or newer. A missing binary, a timeout, or output with no version leaves the hook out. Claude Code 2.1.331 and older open a dialog at start when a settings file names the event. Run `init` again after upgrading Claude Code.
 
 Warnings use `systemMessage`. At 80% the `PreToolUse` hook also adds a short factual note to the model's context so it can wind down before the hard stop. Neither warning is repeated.
 
@@ -192,6 +201,7 @@ Codex `PreToolUse` rejects `continue: false` and then lets the tool run, so that
 
 - The transcript is written asynchronously. A hook can be one model call behind, and that call is already billed. `--block-at 0.95` leaves headroom if you want it. The default is the full cap.
 - Tool calls already in flight when the cap trips still finish. The next `PreToolUse` is the gate.
+- Inline shell commands in a skill (a line that starts with `!`) do not pass through `PreToolUse`. On Claude Code 2.1.332 and newer, `PreSkillShellCommand` stops that load when the cap is already spent. `init` leaves the hook out when `claude --version` is older or unreadable, which avoids the unknown-hook dialog on those releases.
 - A kill switch stops the run at the next hook. It does not send a signal to the agent process mid-token.
 - Subagent caps follow `agent_id` on the hook and `agent_transcript_path`. Rows that appear only as sidechain entries inside the parent transcript count toward the session total.
 - `status` scans `~/.claude/projects` for transcripts touched in the last 7 days (`--all` widens that). Sessions that never ran a hook and have no transcript show nothing.
@@ -204,7 +214,7 @@ Codex `PreToolUse` rejects `continue: false` and then lets the tool run, so that
 npm test
 ```
 
-The suite covers the rate card (including fast × US and batch × US stacking, and Haiku 5.5's 100k step), transcript dedupe, cache-write splits, the warning and block decisions, Claude / Codex / Cursor hook payloads, hook install, the MCP status tool, and the demo.
+The suite covers the rate card (including fast × US and batch × US stacking, and Haiku 5.5's 100k step), transcript dedupe, cache-write splits, the warning and block decisions, Claude / Codex / Cursor hook payloads, hook install (`onFailure: "block"` on every enforcing hook, and `PreSkillShellCommand` only at Claude Code 2.1.332+), `PostToolBatch` metering when a refused call skips `PostToolUse`, the MCP status tool, and the demo.
 
 ## What to build next
 

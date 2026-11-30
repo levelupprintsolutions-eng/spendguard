@@ -18,6 +18,7 @@ export interface HookOptions {
 
 const FAIL_CLOSED = new Set([
   "PreToolUse",
+  "PreSkillShellCommand",
   "UserPromptSubmit",
   "PostToolBatch",
   "preToolUse",
