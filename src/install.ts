@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAdapter } from "./adapters/index.js";
 import type { HookSpec } from "./adapters/types.js";
+import { supportsPreSkillShellCommand } from "./claude-version.js";
 import { isRecord } from "./jsonutil.js";
 import { ensureDir, shellQuote, writeJsonAtomic } from "./paths.js";
 import type { AdapterId } from "./types.js";
@@ -46,12 +47,17 @@ export function installHooks(options: {
   adapter: AdapterId;
   settingsPath: string;
   invocation: Invocation;
+  /**
+   * Parsed `claude --version` text. Omit or pass null to skip PreSkillShellCommand.
+   * Claude Code 2.1.331 and older open a startup dialog when a settings file names that event.
+   */
+  claudeVersion?: string | null;
 }): { changed: boolean; settings: Record<string, unknown> } {
   const existing = readSettings(options.settingsPath);
   const next =
     options.adapter === "cursor"
       ? mergeCursor(existing, options.invocation.shell)
-      : mergeNested(existing, options.adapter, options.invocation);
+      : mergeNested(existing, options.adapter, options.invocation, options.claudeVersion);
   const changed = JSON.stringify(existing) !== JSON.stringify(next);
   if (changed) writeJsonAtomic(options.settingsPath, next);
   return { changed, settings: next };
@@ -95,8 +101,13 @@ export function installMcp(file: string, invoke: Invocation): { changed: boolean
   return { changed };
 }
 
-function mergeNested(existing: Record<string, unknown>, adapter: AdapterId, invoke: Invocation): Record<string, unknown> {
-  const specs = getAdapter(adapter).hookSpecs;
+function mergeNested(
+  existing: Record<string, unknown>,
+  adapter: AdapterId,
+  invoke: Invocation,
+  claudeVersion: string | null | undefined,
+): Record<string, unknown> {
+  const specs = specsForInstall(adapter, claudeVersion);
   const root: Record<string, unknown> = { ...existing };
   const hooks = isRecord(root.hooks) ? { ...root.hooks } : {};
   for (const spec of specs) {
@@ -115,8 +126,27 @@ function mergeNested(existing: Record<string, unknown>, adapter: AdapterId, invo
     }
     hooks[spec.event] = cleaned;
   }
+  if (adapter === "claude-code" && !specs.some((spec) => spec.event === "PreSkillShellCommand")) {
+    removeOurHooks(hooks, "PreSkillShellCommand");
+  }
   root.hooks = hooks;
   return root;
+}
+
+function specsForInstall(adapter: AdapterId, claudeVersion: string | null | undefined): HookSpec[] {
+  const specs = getAdapter(adapter).hookSpecs;
+  if (adapter !== "claude-code" || supportsPreSkillShellCommand(claudeVersion)) return specs;
+  return specs.filter((spec) => spec.event !== "PreSkillShellCommand");
+}
+
+function removeOurHooks(hooks: Record<string, unknown>, event: string): void {
+  const value = hooks[event];
+  if (!Array.isArray(value)) return;
+  const groups = value
+    .map((group) => stripGroup(group))
+    .filter((group) => isRecord(group) && Array.isArray(group.hooks) && group.hooks.length > 0);
+  if (groups.length === 0) delete hooks[event];
+  else hooks[event] = groups;
 }
 
 function nestedHook(adapter: AdapterId, spec: HookSpec, invoke: Invocation): Record<string, unknown> {

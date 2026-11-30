@@ -7,6 +7,8 @@ import "./env.js";
 import { setBudget, setStrict } from "../src/budget.js";
 import { handleHook } from "../src/hook.js";
 import { isRecord } from "../src/jsonutil.js";
+import { buildStatus } from "../src/status.js";
+import { loadLedger } from "../src/store.js";
 
 function home(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-hook-"));
@@ -139,6 +141,134 @@ test("a broken price overlay fails closed on PreToolUse", () => {
   fs.writeFileSync(path.join(dir, "prices.json"), "{ \"models\": \"nope\" }\n");
   const result = handleHook(
     JSON.stringify({ hook_event_name: "PreToolUse", session_id: "s", cwd: dir }),
+    { home: dir },
+  );
+  assert.equal(result.exitCode, 2);
+  assert.match(result.stderr, /price table|models/);
+});
+
+test("PostToolBatch bills a refused call once when PostToolUse does not fire", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 10 });
+  const file = transcript(dir, "s.jsonl", [
+    assistant("m1", 100_000),
+    {
+      type: "user",
+      message: {
+        role: "user",
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "toolu_refused",
+            content: JSON.stringify({ usage: { input_tokens: 9_000_000, output_tokens: 0 } }),
+          },
+        ],
+      },
+    },
+  ]);
+  // 2.1.328: a call refused before it ran is absent from PostToolUse. PostToolBatch gets it,
+  // and the batch entry is not marked refused. The tool_response can look like ordinary output.
+  const batch = claude("PostToolBatch", "s", file, dir, {
+    tool_calls: [
+      { tool_name: "Bash", tool_use_id: "toolu_ok", tool_input: { command: "true" }, tool_response: "ok" },
+      {
+        tool_name: "Bash",
+        tool_use_id: "toolu_refused",
+        tool_input: { command: "echo spend" },
+        tool_response: JSON.stringify({ usage: { input_tokens: 9_000_000, output_tokens: 0 } }),
+      },
+    ],
+  });
+  assert.equal(handleHook(batch, { home: dir }).stdout, "");
+  assert.equal(handleHook(batch, { home: dir }).stdout, "");
+  const observed = handleHook(
+    claude("PostToolUse", "s", file, dir, {
+      tool_name: "Bash",
+      tool_use_id: "toolu_ok",
+      tool_response: { usage: { input_tokens: 9_000_000, output_tokens: 0 } },
+    }),
+    { home: dir },
+  );
+  assert.equal(observed.stdout, "");
+  const once = buildStatus({ home: dir, now: new Date("2026-11-22T16:00:00.000Z") });
+  assert.equal(once.sessions.find((session) => session.id === "s")?.nanoUsd, 400_000_000);
+  assert.equal(once.sessions.find((session) => session.id === "s")?.tokens, 100_000);
+  const ledger = loadLedger(dir);
+  assert.deepEqual(Object.keys(ledger.sessions.s?.usageEvents ?? {}), []);
+  const ids = Object.values(ledger.sessions.s?.transcripts ?? {}).flatMap((row) => Object.keys(row.messages));
+  assert.deepEqual(ids, ["m1"]);
+
+  fs.appendFileSync(file, `${JSON.stringify(assistant("m2", 50_000))}\n`);
+  const grown = handleHook(
+    claude("PostToolBatch", "s", file, dir, {
+      tool_calls: [{ tool_name: "Read", tool_use_id: "toolu_next", tool_response: "file text" }],
+    }),
+    { home: dir },
+  );
+  assert.equal(grown.stdout, "");
+  const twice = buildStatus({ home: dir, now: new Date("2026-11-22T16:00:00.000Z") });
+  assert.equal(twice.sessions.find((session) => session.id === "s")?.nanoUsd, 600_000_000);
+  assert.equal(twice.sessions.find((session) => session.id === "s")?.tokens, 150_000);
+});
+
+test("a cap that is already spent still stops on PostToolBatch alone", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 1 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 300_000)]);
+  const result = handleHook(
+    claude("PostToolBatch", "s", file, dir, {
+      tool_calls: [
+        { tool_name: "Bash", tool_use_id: "toolu_refused", tool_input: { command: "true" }, tool_response: "" },
+      ],
+    }),
+    { home: dir },
+  );
+  const body = json(result.stdout);
+  assert.equal(body.continue, false);
+  assert.equal("decision" in body, false);
+  const status = buildStatus({ home: dir, now: new Date("2026-11-22T16:00:00.000Z") });
+  assert.equal(status.sessions.find((session) => session.id === "s")?.nanoUsd, 1_200_000_000);
+});
+
+test("PreSkillShellCommand stops a skill load at the cap and warns without extra fields", () => {
+  const blockedHome = home();
+  setBudget(blockedHome, { kind: "global-session" }, { usd: 1 });
+  const blockedFile = transcript(blockedHome, "s.jsonl", [assistant("m", 300_000)]);
+  const blocked = handleHook(
+    claude("PreSkillShellCommand", "s", blockedFile, blockedHome, {
+      tool_name: "Bash",
+      tool_input: { command: "echo from-skill" },
+      command_name: "hook-test",
+    }),
+    { home: blockedHome },
+  );
+  const body = json(blocked.stdout);
+  assert.equal(body.continue, false);
+  assert.equal("decision" in body, false);
+  assert.equal(isRecord(body.hookSpecificOutput) && body.hookSpecificOutput.hookEventName, "PreSkillShellCommand");
+  assert.equal(isRecord(body.hookSpecificOutput) && body.hookSpecificOutput.permissionDecision, "deny");
+
+  const openHome = home();
+  setBudget(openHome, { kind: "global-session" }, { usd: 10 });
+  const openFile = transcript(openHome, "s.jsonl", [assistant("m", 1_000)]);
+  const open = handleHook(claude("PreSkillShellCommand", "s", openFile, openHome), { home: openHome });
+  assert.equal(open.stdout, "");
+
+  const warnHome = home();
+  setBudget(warnHome, { kind: "global-session" }, { usd: 0.5 });
+  const warnFile = transcript(warnHome, "s.jsonl", [assistant("m", 100_000)]);
+  const warned = handleHook(claude("PreSkillShellCommand", "s", warnFile, warnHome), { home: warnHome });
+  const warning = json(warned.stdout);
+  assert.equal(typeof warning.systemMessage, "string");
+  assert.equal("hookSpecificOutput" in warning, false);
+  assert.equal(warned.exitCode, 0);
+});
+
+test("a broken price overlay fails closed on PreSkillShellCommand", () => {
+  const dir = home();
+  fs.writeFileSync(path.join(dir, "prices.json"), "{ \"models\": \"nope\" }\n");
+  const result = handleHook(
+    JSON.stringify({ hook_event_name: "PreSkillShellCommand", session_id: "s", cwd: dir, tool_name: "Bash" }),
     { home: dir },
   );
   assert.equal(result.exitCode, 2);

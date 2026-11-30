@@ -13,6 +13,7 @@ import {
   showConfig,
   type BudgetScope,
 } from "./budget.js";
+import { detectClaudeVersion, preSkillShellInstallNote } from "./claude-version.js";
 import { runDemo } from "./demo.js";
 import { handleHook } from "./hook.js";
 import {
@@ -182,6 +183,7 @@ function commandDemo(): number {
 function commandInit(args: Parsed): number {
   const scope = on(args, "project") ? "project" : "user";
   const adapters = chosenAdapters(args);
+  const claudeVersion = adapters.includes("claude-code") ? detectClaudeVersion() : null;
   const lines: string[] = [];
   for (const adapter of adapters) {
     if (adapter === "openclaw") {
@@ -193,10 +195,17 @@ function commandInit(args: Parsed): number {
     if (on(args, "print")) {
       lines.push(`# ${adapter} → ${settingsPath}`);
       lines.push(invoke.shell);
+      if (adapter === "claude-code") lines.push(`# ${preSkillShellInstallNote(claudeVersion)}`);
       continue;
     }
-    const result = installHooks({ adapter, settingsPath, invocation: invoke });
+    const result = installHooks({
+      adapter,
+      settingsPath,
+      invocation: invoke,
+      ...(adapter === "claude-code" ? { claudeVersion } : {}),
+    });
     lines.push(`${result.changed ? "Installed" : "Already installed"} ${adapter} hooks in ${settingsPath}`);
+    if (adapter === "claude-code") lines.push(preSkillShellInstallNote(claudeVersion));
     if (adapter === "codex") {
       lines.push("Codex ignores new hooks until you trust them with /hooks.");
     }
