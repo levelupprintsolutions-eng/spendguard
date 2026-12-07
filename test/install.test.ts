@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import "./env.js";
+import { parseClaudeVersion, supportsClaudeInterrupt } from "../src/claude-version.js";
+import { parseAdapterId } from "../src/adapters/index.js";
 import { installHooks, invocation, uninstallHooks } from "../src/install.js";
 import { isRecord } from "../src/jsonutil.js";
 
@@ -57,4 +59,42 @@ test("Cursor install writes a fail-closed permission hook", () => {
   assert.equal(parsed.hooks.preToolUse[0]?.failClosed, true);
   assert.match(parsed.hooks.preToolUse[0]?.command ?? "", /--adapter' 'cursor'/);
   assert.match(parsed.hooks.preToolUse[0]?.command ?? "", /my dir/);
+});
+
+test("Claude Interrupt is installed only on 2.1.335 and newer", () => {
+  assert.deepEqual(parseClaudeVersion("2.1.337 (Claude Code)"), { major: 2, minor: 1, patch: 337 });
+  assert.equal(supportsClaudeInterrupt("2.1.334"), false);
+  assert.equal(supportsClaudeInterrupt("2.1.335"), true);
+  assert.equal(supportsClaudeInterrupt(null), false);
+  assert.equal(supportsClaudeInterrupt(undefined), false);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-interrupt-"));
+  const settings = path.join(dir, "settings.json");
+  const invoke = invocation("claude-code", "/usr/bin/node", "/opt/spendguard/dist/src/cli.js");
+  installHooks({
+    adapter: "claude-code",
+    settingsPath: settings,
+    invocation: invoke,
+    claudeVersion: "2.1.337",
+  });
+  const parsed = JSON.parse(fs.readFileSync(settings, "utf8")) as { hooks: Record<string, unknown> };
+  assert.ok(Array.isArray(parsed.hooks.Interrupt));
+  installHooks({
+    adapter: "claude-code",
+    settingsPath: settings,
+    invocation: invoke,
+    claudeVersion: "2.1.332",
+  });
+  const older = JSON.parse(fs.readFileSync(settings, "utf8")) as { hooks: Record<string, unknown> };
+  assert.equal(older.hooks.Interrupt, undefined);
+  installHooks({
+    adapter: "claude-code",
+    settingsPath: path.join(dir, "missing.json"),
+    invocation: invoke,
+    claudeVersion: null,
+  });
+  const missing = JSON.parse(fs.readFileSync(path.join(dir, "missing.json"), "utf8")) as { hooks: Record<string, unknown> };
+  assert.equal(missing.hooks.Interrupt, undefined);
+  assert.equal(parseAdapterId("grok"), "cursor");
+  assert.equal(parseAdapterId("grok-build"), "cursor");
 });

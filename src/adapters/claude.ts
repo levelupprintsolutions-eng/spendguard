@@ -16,6 +16,9 @@ const KINDS: Record<string, HookEventKind> = {
   PostToolUse: "observe",
   PostToolUseFailure: "observe",
   StopFailure: "observe",
+  // 2.1.335+. Fires when a turn is interrupted, so the transcript can be metered
+  // even though Stop will not run. Output cannot undo the interrupt.
+  Interrupt: "observe",
 };
 
 export const claudeHookSpecs: HookSpec[] = [
@@ -25,6 +28,8 @@ export const claudeHookSpecs: HookSpec[] = [
   { event: "UserPromptSubmit", timeout: 15, onFailure: "block", statusMessage: "Checking spend cap" },
   { event: "Stop", timeout: 20, statusMessage: "Checking spend cap" },
   { event: "SubagentStop", timeout: 20, statusMessage: "Checking spend cap" },
+  // Installed only on Claude Code 2.1.335+. Older settings files that name this event open a dialog at start.
+  { event: "Interrupt", timeout: 10, statusMessage: "Recording interrupted spend" },
   { event: "SubagentStart", timeout: 10 },
   { event: "SessionStart", timeout: 10 },
   { event: "SessionEnd", timeout: 10 },
@@ -43,6 +48,7 @@ export const claudeAdapter: AgentAdapter = {
     "Stop must not use decision:block. In Claude Code that field means keep working, which would spend more.",
     "A subagent cap follows hook agent_id and agent_transcript_path. Sidechain rows that exist only inside the parent transcript count toward the session total, not a separate subagent cap.",
     "Cloud sessions do not read ~/.claude/settings.json. Install project hooks or the runner image for those.",
+    "Interrupt is installed only when `claude --version` is 2.1.335 or newer. It records the transcript after Esc. It does not bill tokens that were never written to the transcript.",
   ],
   hookSpecs: claudeHookSpecs,
   normalize(payload): NormalizedEvent | null {

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { listAdapters, parseAdapterId } from "./adapters/index.js";
+import { detectClaudeVersion, interruptInstallNote } from "./claude-version.js";
 import {
   clearBudget,
   parseCap,
@@ -110,8 +111,8 @@ function help(): string {
 
 Usage
   spendguard demo
-  spendguard init [--project] [--adapter claude|codex|cursor] [--skill] [--mcp]
-  spendguard uninstall [--project] [--adapter claude|codex|cursor]
+  spendguard init [--project] [--adapter claude|codex|cursor|grok] [--skill] [--mcp]
+  spendguard uninstall [--project] [--adapter claude|codex|cursor|grok]
   spendguard budget set [--usd N] [--tokens N] [--daily] [--project] [--session ID]
   spendguard budget set --subagent ID --session ID --usd N
   spendguard budget set --block-at 0.95
@@ -182,6 +183,7 @@ function commandDemo(): number {
 function commandInit(args: Parsed): number {
   const scope = on(args, "project") ? "project" : "user";
   const adapters = chosenAdapters(args);
+  const claudeVersion = adapters.includes("claude-code") ? detectClaudeVersion() : null;
   const lines: string[] = [];
   for (const adapter of adapters) {
     if (adapter === "openclaw") {
@@ -193,10 +195,20 @@ function commandInit(args: Parsed): number {
     if (on(args, "print")) {
       lines.push(`# ${adapter} → ${settingsPath}`);
       lines.push(invoke.shell);
+      if (adapter === "claude-code") lines.push(`# ${interruptInstallNote(claudeVersion)}`);
       continue;
     }
-    const result = installHooks({ adapter, settingsPath, invocation: invoke });
+    const result = installHooks({
+      adapter,
+      settingsPath,
+      invocation: invoke,
+      ...(adapter === "claude-code" ? { claudeVersion } : {}),
+    });
     lines.push(`${result.changed ? "Installed" : "Already installed"} ${adapter} hooks in ${settingsPath}`);
+    if (adapter === "claude-code") lines.push(interruptInstallNote(claudeVersion));
+    if (adapter === "cursor") {
+      lines.push("Grok Build's Agents Window and Terminal UI both read this .cursor/hooks.json. A second copy is not written under ~/.grok/hooks.");
+    }
     if (adapter === "codex") {
       lines.push("Codex ignores new hooks until you trust them with /hooks.");
     }
@@ -365,7 +377,7 @@ function chosenAdapters(args: Parsed): AdapterId[] {
   if (requested.length === 0) return ["claude-code"];
   return requested.map((value) => {
     const id = parseAdapterId(value);
-    if (!id) throw new Error(`Unknown adapter "${value}". Use claude, codex, cursor, or openclaw.`);
+    if (!id) throw new Error(`Unknown adapter "${value}". Use claude, codex, cursor, grok, or openclaw.`);
     return id;
   });
 }

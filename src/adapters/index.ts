@@ -24,15 +24,22 @@ export function getAdapter(id: AdapterId): AgentAdapter {
 export function parseAdapterId(value: string | undefined): AdapterId | undefined {
   if (!value) return undefined;
   if (value === "claude" || value === "claude-code") return "claude-code";
-  if (value === "codex" || value === "cursor" || value === "openclaw") return value;
+  if (value === "cursor" || value === "grok" || value === "grok-build") return "cursor";
+  if (value === "codex" || value === "openclaw") return value;
   return undefined;
 }
 
 export function detectAdapter(payload: Record<string, unknown>, hint?: string): AdapterId {
   const parsed = parseAdapterId(hint);
   if (parsed) return parsed;
-  const event = asString(payload.hook_event_name) ?? "";
-  if (typeof payload.cursor_version === "string" || CURSOR_EVENTS.has(event)) return "cursor";
+  const event = asString(payload.hook_event_name) ?? asString(payload.hookEventName) ?? "";
+  if (
+    typeof payload.cursor_version === "string" ||
+    typeof payload.grok_version === "string" ||
+    CURSOR_EVENTS.has(event)
+  ) {
+    return "cursor";
+  }
   if (isOpenClawPayload(payload)) return "openclaw";
   if (isCodexPayload(payload)) return "codex";
   return "claude-code";

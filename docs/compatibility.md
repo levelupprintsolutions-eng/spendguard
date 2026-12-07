@@ -1,0 +1,46 @@
+# Grok Build and Claude Code compatibility
+
+Checked December 7, 2026 against the Grok Build hooks docs and the Claude Code changelog through 2.1.337. No Grok Build or Claude Code binary was available in this environment, so the notes below are from those docs, not from running either app.
+
+## Grok Build (Cursor)
+
+SpaceXSI renamed Cursor to Grok Build on November 30, 2026. The Agents Window hooks page still describes the same contract spendguard already installs:
+
+| Piece | What the docs say now |
+| --- | --- |
+| Config file | `.cursor/hooks.json` in the project, or `~/.cursor/hooks.json` for the user. `"version": 1`. |
+| Enterprise file | `/etc/cursor/hooks.json` on Linux, the same Cursor paths on macOS and Windows. |
+| Event names | camelCase: `preToolUse`, `beforeShellExecution`, `stop`, and the rest. |
+| Payload | `cursor_version`, `transcript_path`, `conversation_id`. The version field is documented as the Grok Build version and the example is still `"1.7.2"`. |
+| Environment | `CURSOR_PROJECT_DIR`, `CURSOR_VERSION`, `CURSOR_TRANSCRIPT_PATH`, `CURSOR_PLUGIN_ROOT`. No replacement `GROK_*` names are listed for the Agents Window. |
+| Terminal UI | Native hooks live in `~/.grok/hooks/*.json` and use PascalCase plus `hookEventName`. That UI also reads `.cursor/hooks.json`, including camelCase names. |
+
+`spendguard init --adapter cursor` and `--adapter grok` write the one `.cursor/hooks.json`. A second file under `~/.grok/hooks/` is not written, because the Terminal UI would then run the same hook twice. The adapter accepts `hookEventName`, `sessionId`, `transcriptPath`, and `grok_version` in addition to the documented Cursor fields.
+
+### What the dollar figure means
+
+On The X Subscription (Plus, Premium, Super, Ultra, and the matching Teams seats):
+
+- Included models are Grok 4.7, Grok 4.6, Grok 4.5, and Composer 2.5. They draw one weekly pool shared with Grok. That pool is not dollars. The rates on the pricing page apply only when you pay for usage beyond the pool.
+- Claude, Gemini, and GPT are not in the pool. On Premium and above they are billed at API list price from prepaid credit, from the first request. spendguard's list-price estimate is that charge. Plus and Free cannot select those models.
+- Teams and Enterprise add a Grok Build Token Rate of $0.25 per million tokens on eligible third-party requests, on top of list price. Individual plans do not. spendguard does not add that $0.25.
+
+Legacy Hobby, Start, Pro, Pro+, Ultra, and Teams Standard or Premium seats keep two monthly pools and on-demand usage. List price is not the invoice for usage inside those pools.
+
+Hook payloads still do not include token counts. A dollar cap applies only when `transcript_path` parses as Claude-style JSONL. Otherwise the kill switch is what actually stops the next tool call.
+
+## Claude Code 2.1.333 through 2.1.337
+
+The changelog does not rename hook events, the settings file, or the `message.usage` fields the transcript parser reads. 2.1.337 adds a `built_in` flag on MCP server details delivered to hooks. spendguard ignores unknown fields, so that addition does not change a decision. 2.1.335 notes that a `claude -p` process killed with SIGTERM can omit a running command's result from the transcript. Token usage that was already flushed is still read. Usage that was never written cannot be reconstructed.
+
+### Interrupt (2.1.335)
+
+`Interrupt` fires when a person, another session, or the system stops a turn. `Stop` does not fire for that turn, so without this hook the partial reply would sit in the transcript until the next tool or prompt. The hook re-reads `transcript_path` and records whatever assistant usage is already there. It does not send `decision: "block"` or `continue: false`. The interrupt has already happened, and those fields on `Stop` mean "keep working."
+
+Claude Code 2.1.331 and older open a dialog at startup when settings name a hook they do not know (`PreSkillShellCommand` is the documented case). `spendguard init` runs `claude --version` and writes `Interrupt` only when the version is 2.1.335 or newer. If `claude` is not on `PATH`, or the version cannot be parsed, the hook is left out. Run `init` again after upgrading.
+
+### Organization-wide hooks (2.1.336)
+
+Claude Code 2.1.336 applies hooks and a status line from an organization managed in Anthropic's Enterprise Admin Console, including hooks already saved in the console. To deploy spendguard that way, paste the same `hooks` object `spendguard init` writes into the console's managed settings. Use the absolute path to the `spendguard` binary on the machines that will run it, or a path your image already provides. Managed hooks are the ones user and project `disableAllHooks` cannot turn off.
+
+This repository does not ship a console export or a plugin. The local `init` command is unchanged for a developer machine. Cloud sessions still do not read a laptop's `~/.claude/settings.json`. A project `.claude/settings.json`, or the console-managed copy, is what those sessions can see.
