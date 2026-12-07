@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getAdapter } from "./adapters/index.js";
 import type { HookSpec } from "./adapters/types.js";
+import { supportsClaudeInterrupt } from "./claude-version.js";
 import { isRecord } from "./jsonutil.js";
 import { ensureDir, shellQuote, writeJsonAtomic } from "./paths.js";
 import type { AdapterId } from "./types.js";
@@ -46,14 +47,17 @@ export function installHooks(options: {
   adapter: AdapterId;
   settingsPath: string;
   invocation: Invocation;
-  /** Replaces the adapter's default hook list. Used to omit Interrupt on older Claude Code. */
-  hookSpecs?: HookSpec[];
+  /**
+   * Parsed `claude --version` text. Omit or pass null to skip Interrupt.
+   * Claude Code 2.1.331 and older open a startup dialog when a settings file names that event.
+   */
+  claudeVersion?: string | null;
 }): { changed: boolean; settings: Record<string, unknown> } {
   const existing = readSettings(options.settingsPath);
   const next =
     options.adapter === "cursor"
       ? mergeCursor(existing, options.invocation.shell)
-      : mergeNested(existing, options.adapter, options.invocation, options.hookSpecs);
+      : mergeNested(existing, options.adapter, options.invocation, options.claudeVersion);
   const changed = JSON.stringify(existing) !== JSON.stringify(next);
   if (changed) writeJsonAtomic(options.settingsPath, next);
   return { changed, settings: next };
@@ -101,9 +105,9 @@ function mergeNested(
   existing: Record<string, unknown>,
   adapter: AdapterId,
   invoke: Invocation,
-  hookSpecs?: HookSpec[],
+  claudeVersion: string | null | undefined,
 ): Record<string, unknown> {
-  const specs = hookSpecs ?? getAdapter(adapter).hookSpecs;
+  const specs = specsForInstall(adapter, claudeVersion);
   const root: Record<string, unknown> = { ...existing };
   const hooks = isRecord(root.hooks) ? { ...root.hooks } : {};
   for (const spec of specs) {
@@ -122,8 +126,27 @@ function mergeNested(
     }
     hooks[spec.event] = cleaned;
   }
+  if (adapter === "claude-code" && !specs.some((spec) => spec.event === "Interrupt")) {
+    removeOurHooks(hooks, "Interrupt");
+  }
   root.hooks = hooks;
   return root;
+}
+
+function specsForInstall(adapter: AdapterId, claudeVersion: string | null | undefined): HookSpec[] {
+  const specs = getAdapter(adapter).hookSpecs;
+  if (adapter !== "claude-code" || supportsClaudeInterrupt(claudeVersion)) return specs;
+  return specs.filter((spec) => spec.event !== "Interrupt");
+}
+
+function removeOurHooks(hooks: Record<string, unknown>, event: string): void {
+  const value = hooks[event];
+  if (!Array.isArray(value)) return;
+  const groups = value
+    .map((group) => stripGroup(group))
+    .filter((group) => isRecord(group) && Array.isArray(group.hooks) && group.hooks.length > 0);
+  if (groups.length === 0) delete hooks[event];
+  else hooks[event] = groups;
 }
 
 function nestedHook(adapter: AdapterId, spec: HookSpec, invoke: Invocation): Record<string, unknown> {

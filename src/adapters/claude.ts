@@ -28,37 +28,12 @@ export const claudeHookSpecs: HookSpec[] = [
   { event: "UserPromptSubmit", timeout: 15, onFailure: "block", statusMessage: "Checking spend cap" },
   { event: "Stop", timeout: 20, statusMessage: "Checking spend cap" },
   { event: "SubagentStop", timeout: 20, statusMessage: "Checking spend cap" },
+  // Installed only on Claude Code 2.1.335+. Older settings files that name this event open a dialog at start.
+  { event: "Interrupt", timeout: 10, statusMessage: "Recording interrupted spend" },
   { event: "SubagentStart", timeout: 10 },
   { event: "SessionStart", timeout: 10 },
   { event: "SessionEnd", timeout: 10 },
 ];
-
-/** Claude Code 2.1.335 added Interrupt. Older builds open a dialog for an unknown hook name. */
-export const claudeInterruptHookSpec: HookSpec = {
-  event: "Interrupt",
-  timeout: 10,
-  statusMessage: "Recording interrupted spend",
-};
-
-export function parseClaudeVersion(text: string): [number, number, number] | null {
-  const match = text.match(/(\d+)\.(\d+)\.(\d+)/);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-export function supportsClaudeInterrupt(version: [number, number, number] | null): boolean {
-  if (!version) return false;
-  const [major, minor, patch] = version;
-  if (major !== 2) return major > 2;
-  if (minor !== 1) return minor > 1;
-  return patch >= 335;
-}
-
-export function claudeHookSpecsFor(versionText: string | null): HookSpec[] {
-  const version = versionText === null ? null : parseClaudeVersion(versionText);
-  if (!supportsClaudeInterrupt(version)) return claudeHookSpecs;
-  return [...claudeHookSpecs, claudeInterruptHookSpec];
-}
 
 export const claudeAdapter: AgentAdapter = {
   id: "claude-code",

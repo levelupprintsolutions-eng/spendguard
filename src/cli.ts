@@ -1,10 +1,9 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { claudeHookSpecsFor } from "./adapters/claude.js";
 import { listAdapters, parseAdapterId } from "./adapters/index.js";
+import { detectClaudeVersion, interruptInstallNote } from "./claude-version.js";
 import {
   clearBudget,
   parseCap,
@@ -184,6 +183,7 @@ function commandDemo(): number {
 function commandInit(args: Parsed): number {
   const scope = on(args, "project") ? "project" : "user";
   const adapters = chosenAdapters(args);
+  const claudeVersion = adapters.includes("claude-code") ? detectClaudeVersion() : null;
   const lines: string[] = [];
   for (const adapter of adapters) {
     if (adapter === "openclaw") {
@@ -192,27 +192,20 @@ function commandInit(args: Parsed): number {
     }
     const invoke = invocation(adapter);
     const settingsPath = flag(args, "settings") ?? defaultSettingsPath(adapter, scope);
-    const hookSpecs = adapter === "claude-code" ? claudeHookSpecsFor(readClaudeVersionText()) : undefined;
     if (on(args, "print")) {
       lines.push(`# ${adapter} → ${settingsPath}`);
       lines.push(invoke.shell);
-      if (hookSpecs?.some((spec) => spec.event === "Interrupt")) lines.push("# includes Interrupt (Claude Code 2.1.335+)");
+      if (adapter === "claude-code") lines.push(`# ${interruptInstallNote(claudeVersion)}`);
       continue;
     }
     const result = installHooks({
       adapter,
       settingsPath,
       invocation: invoke,
-      ...(hookSpecs ? { hookSpecs } : {}),
+      ...(adapter === "claude-code" ? { claudeVersion } : {}),
     });
     lines.push(`${result.changed ? "Installed" : "Already installed"} ${adapter} hooks in ${settingsPath}`);
-    if (adapter === "claude-code") {
-      lines.push(
-        hookSpecs?.some((spec) => spec.event === "Interrupt")
-          ? "Claude Code is 2.1.335 or newer, so the Interrupt hook was installed. An Esc'd turn is metered from the transcript."
-          : "Interrupt hook omitted. It is added only when `claude --version` is 2.1.335 or newer, so an older build is not shown an unknown-hook dialog.",
-      );
-    }
+    if (adapter === "claude-code") lines.push(interruptInstallNote(claudeVersion));
     if (adapter === "cursor") {
       lines.push("Grok Build's Agents Window and Terminal UI both read this .cursor/hooks.json. A second copy is not written under ~/.grok/hooks.");
     }
@@ -462,12 +455,6 @@ function priceRowOf(model: ModelPrice): string {
 
 function money(value: number): string {
   return `$${value}`;
-}
-
-function readClaudeVersionText(): string | null {
-  const result = spawnSync("claude", ["--version"], { encoding: "utf8", timeout: 5000 });
-  if (result.error || result.status !== 0) return null;
-  return `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
 }
 
 function readStdin(): Promise<string> {
