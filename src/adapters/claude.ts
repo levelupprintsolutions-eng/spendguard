@@ -16,6 +16,9 @@ const KINDS: Record<string, HookEventKind> = {
   PostToolUse: "observe",
   PostToolUseFailure: "observe",
   StopFailure: "observe",
+  // 2.1.335+. Fires when a turn is interrupted, so the transcript can be metered
+  // even though Stop will not run. Output cannot undo the interrupt.
+  Interrupt: "observe",
 };
 
 export const claudeHookSpecs: HookSpec[] = [
@@ -30,6 +33,33 @@ export const claudeHookSpecs: HookSpec[] = [
   { event: "SessionEnd", timeout: 10 },
 ];
 
+/** Claude Code 2.1.335 added Interrupt. Older builds open a dialog for an unknown hook name. */
+export const claudeInterruptHookSpec: HookSpec = {
+  event: "Interrupt",
+  timeout: 10,
+  statusMessage: "Recording interrupted spend",
+};
+
+export function parseClaudeVersion(text: string): [number, number, number] | null {
+  const match = text.match(/(\d+)\.(\d+)\.(\d+)/);
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export function supportsClaudeInterrupt(version: [number, number, number] | null): boolean {
+  if (!version) return false;
+  const [major, minor, patch] = version;
+  if (major !== 2) return major > 2;
+  if (minor !== 1) return minor > 1;
+  return patch >= 335;
+}
+
+export function claudeHookSpecsFor(versionText: string | null): HookSpec[] {
+  const version = versionText === null ? null : parseClaudeVersion(versionText);
+  if (!supportsClaudeInterrupt(version)) return claudeHookSpecs;
+  return [...claudeHookSpecs, claudeInterruptHookSpec];
+}
+
 export const claudeAdapter: AgentAdapter = {
   id: "claude-code",
   displayName: "Claude Code",
@@ -43,6 +73,7 @@ export const claudeAdapter: AgentAdapter = {
     "Stop must not use decision:block. In Claude Code that field means keep working, which would spend more.",
     "A subagent cap follows hook agent_id and agent_transcript_path. Sidechain rows that exist only inside the parent transcript count toward the session total, not a separate subagent cap.",
     "Cloud sessions do not read ~/.claude/settings.json. Install project hooks or the runner image for those.",
+    "Interrupt is installed only when `claude --version` is 2.1.335 or newer. It records the transcript after Esc. It does not bill tokens that were never written to the transcript.",
   ],
   hookSpecs: claudeHookSpecs,
   normalize(payload): NormalizedEvent | null {

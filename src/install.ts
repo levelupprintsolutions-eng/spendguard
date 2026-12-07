@@ -46,12 +46,14 @@ export function installHooks(options: {
   adapter: AdapterId;
   settingsPath: string;
   invocation: Invocation;
+  /** Replaces the adapter's default hook list. Used to omit Interrupt on older Claude Code. */
+  hookSpecs?: HookSpec[];
 }): { changed: boolean; settings: Record<string, unknown> } {
   const existing = readSettings(options.settingsPath);
   const next =
     options.adapter === "cursor"
       ? mergeCursor(existing, options.invocation.shell)
-      : mergeNested(existing, options.adapter, options.invocation);
+      : mergeNested(existing, options.adapter, options.invocation, options.hookSpecs);
   const changed = JSON.stringify(existing) !== JSON.stringify(next);
   if (changed) writeJsonAtomic(options.settingsPath, next);
   return { changed, settings: next };
@@ -95,8 +97,13 @@ export function installMcp(file: string, invoke: Invocation): { changed: boolean
   return { changed };
 }
 
-function mergeNested(existing: Record<string, unknown>, adapter: AdapterId, invoke: Invocation): Record<string, unknown> {
-  const specs = getAdapter(adapter).hookSpecs;
+function mergeNested(
+  existing: Record<string, unknown>,
+  adapter: AdapterId,
+  invoke: Invocation,
+  hookSpecs?: HookSpec[],
+): Record<string, unknown> {
+  const specs = hookSpecs ?? getAdapter(adapter).hookSpecs;
   const root: Record<string, unknown> = { ...existing };
   const hooks = isRecord(root.hooks) ? { ...root.hooks } : {};
   for (const spec of specs) {

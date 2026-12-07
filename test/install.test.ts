@@ -4,6 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import "./env.js";
+import { claudeHookSpecsFor, parseClaudeVersion, supportsClaudeInterrupt } from "../src/adapters/claude.js";
+import { parseAdapterId } from "../src/adapters/index.js";
 import { installHooks, invocation, uninstallHooks } from "../src/install.js";
 import { isRecord } from "../src/jsonutil.js";
 
@@ -57,4 +59,36 @@ test("Cursor install writes a fail-closed permission hook", () => {
   assert.equal(parsed.hooks.preToolUse[0]?.failClosed, true);
   assert.match(parsed.hooks.preToolUse[0]?.command ?? "", /--adapter' 'cursor'/);
   assert.match(parsed.hooks.preToolUse[0]?.command ?? "", /my dir/);
+});
+
+test("Claude Interrupt is installed only on 2.1.335 and newer", () => {
+  assert.deepEqual(parseClaudeVersion("2.1.337 (Claude Code)"), [2, 1, 337]);
+  assert.equal(supportsClaudeInterrupt(parseClaudeVersion("2.1.334")), false);
+  assert.equal(supportsClaudeInterrupt(parseClaudeVersion("2.1.335")), true);
+  assert.equal(supportsClaudeInterrupt(null), false);
+  assert.equal(claudeHookSpecsFor("2.1.334").some((spec) => spec.event === "Interrupt"), false);
+  assert.equal(claudeHookSpecsFor(null).some((spec) => spec.event === "Interrupt"), false);
+  assert.equal(claudeHookSpecsFor("2.1.337").some((spec) => spec.event === "Interrupt"), true);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-interrupt-"));
+  const settings = path.join(dir, "settings.json");
+  const invoke = invocation("claude-code", "/usr/bin/node", "/opt/spendguard/dist/src/cli.js");
+  installHooks({
+    adapter: "claude-code",
+    settingsPath: settings,
+    invocation: invoke,
+    hookSpecs: claudeHookSpecsFor("2.1.337"),
+  });
+  const parsed = JSON.parse(fs.readFileSync(settings, "utf8")) as { hooks: Record<string, unknown> };
+  assert.ok(Array.isArray(parsed.hooks.Interrupt));
+  installHooks({
+    adapter: "claude-code",
+    settingsPath: path.join(dir, "old.json"),
+    invocation: invoke,
+    hookSpecs: claudeHookSpecsFor("2.1.332"),
+  });
+  const older = JSON.parse(fs.readFileSync(path.join(dir, "old.json"), "utf8")) as { hooks: Record<string, unknown> };
+  assert.equal(older.hooks.Interrupt, undefined);
+  assert.equal(parseAdapterId("grok"), "cursor");
+  assert.equal(parseAdapterId("grok-build"), "cursor");
 });

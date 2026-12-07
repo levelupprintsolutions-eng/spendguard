@@ -145,6 +145,34 @@ test("a broken price overlay fails closed on PreToolUse", () => {
   assert.match(result.stderr, /price table|models/);
 });
 
+test("Interrupt records the transcript and does not ask Claude to keep working", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 0.5 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 200_000)]);
+  const result = handleHook(claude("Interrupt", "s", file, dir, { source: "user" }), { home: dir });
+  const body = json(result.stdout);
+  assert.equal(result.exitCode, 0);
+  assert.equal("decision" in body, false);
+  assert.notEqual(body.continue, false);
+  assert.match(String(body.systemMessage), /spendguard/);
+  const again = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  assert.equal(json(again.stdout).continue, false);
+});
+
+test("a Grok Build payload with hookEventName is treated as the Cursor adapter", () => {
+  const dir = home();
+  const payload = JSON.stringify({
+    hookEventName: "preToolUse",
+    grok_version: "2026.12.1",
+    conversation_id: "conv",
+    sessionId: "conv",
+    cwd: dir,
+    tool_name: "Shell",
+  });
+  const open = handleHook(payload, { home: dir });
+  assert.deepEqual(json(open.stdout), { permission: "allow" });
+});
+
 test("a token cap blocks a Claude session", () => {
   const dir = home();
   setBudget(dir, { kind: "global-session" }, { tokens: 50_000 });

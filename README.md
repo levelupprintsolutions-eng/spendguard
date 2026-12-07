@@ -183,7 +183,7 @@ Hooks enforce the cap whether or not the model calls the tool. The skill is a hi
 | --- | --- | --- |
 | Claude Code | Enforced | Transcript pricing, threshold warnings, hard stop, kill switch, subagent caps |
 | Codex CLI | Partial | `spendguard init --adapter codex` writes `~/.codex/hooks.json`. `PreToolUse` can deny. `Stop` can end the turn with `continue: false`. Spend comes from `PostModelRequest.token_usage` when the field names are recognized (`input_tokens`, `prompt_tokens`, and the usual cache fields). Codex says its transcript format is not stable, so rollout files are not priced. Unrecognized usage stays unknown and does not trip a dollar cap. New hooks do nothing until you trust them with `/hooks`. |
-| Cursor | Partial | `spendguard init --adapter cursor` writes `~/.cursor/hooks.json` with `failClosed: true`. The kill switch denies the next shell command, tool call, file read, prompt, or subagent. Hook payloads do not include token counts. A dollar cap applies only when `transcript_path` is Claude-style JSONL with `usage`. Otherwise spend is unknown, not $0. `spendguard budget set --strict` blocks unmetered actions too. User-level hooks do not run on cloud agents; project hooks do. |
+| Grok Build (formerly Cursor) | Partial | `spendguard init --adapter cursor` (or `--adapter grok`) still writes `~/.cursor/hooks.json`. The Agents Window and the Terminal UI both read that file. The kill switch denies the next tool, shell, read, prompt, or subagent. On The X Subscription (Plus, Premium, Super, Ultra), Claude, Gemini, and GPT are billed at API list price from prepaid credit, so this table's dollar figure is that charge. Grok and Composer draw the weekly included pool, which is not dollars, until the pool is gone. Legacy Pro, Pro+, Ultra, and Teams still have two monthly pools. See [docs/compatibility.md](docs/compatibility.md). |
 | OpenClaw | Sample | `adapters/openclaw/` is a hook you can read. It is not installed. Official `model_call_ended` events do not include token counts. `before_agent_run` can return `{ outcome: "block" }`. Confirm `before_tool_call` against the current docs before enabling the sample. |
 
 Codex `PreToolUse` rejects `continue: false` and then lets the tool run, so that adapter sends `permissionDecision: "deny"` only. The shared decision engine is the same; the renderer is not.
@@ -196,7 +196,8 @@ Codex `PreToolUse` rejects `continue: false` and then lets the tool run, so that
 - Subagent caps follow `agent_id` on the hook and `agent_transcript_path`. Rows that appear only as sidechain entries inside the parent transcript count toward the session total.
 - `status` scans `~/.claude/projects` for transcripts touched in the last 7 days (`--all` widens that). Sessions that never ran a hook and have no transcript show nothing.
 - Fail-closed hooks mean a broken install blocks tool calls. `spendguard uninstall` removes them.
-- The price table is list price. It is not your contract, your subscription, or a cloud-provider invoice.
+- The price table is API list price. On Grok Build's X Subscription that is the prepaid-credit charge for third-party models from the first request. Included Grok and Composer usage, and legacy Cursor pool usage, are plan allowances, not this dollar figure. It is not a Bedrock, Vertex, or negotiated-contract invoice.
+- Claude Code 2.1.335 and newer also get an `Interrupt` hook, so a turn stopped with Esc is metered from the transcript. Older versions do not get that hook name. See [docs/compatibility.md](docs/compatibility.md).
 
 ## Tests
 
