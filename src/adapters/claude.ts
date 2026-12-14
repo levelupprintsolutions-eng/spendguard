@@ -49,6 +49,8 @@ export const claudeAdapter: AgentAdapter = {
     "A subagent cap follows hook agent_id and agent_transcript_path. Sidechain rows that exist only inside the parent transcript count toward the session total, not a separate subagent cap.",
     "Cloud sessions do not read ~/.claude/settings.json. Install project hooks or the runner image for those.",
     "Interrupt is installed only when `claude --version` is 2.1.335 or newer. It records the transcript after Esc. It does not bill tokens that were never written to the transcript.",
+    "A hook payload's model is used only when a transcript message has no model of its own. Stop's last_assistant_message is not priced.",
+    "Hooks are written to Claude settings.json. Auto mode ignores approvals that come from a skill, command, or agent hook.",
   ],
   hookSpecs: claudeHookSpecs,
   normalize(payload): NormalizedEvent | null {
@@ -68,6 +70,9 @@ export const claudeAdapter: AgentAdapter = {
       ...(asString(payload.agent_transcript_path)
         ? { extraTranscriptPath: asString(payload.agent_transcript_path) }
         : {}),
+      // 2.1.345 sends this on tool, permission, and Stop hooks. It attributes
+      // rows the transcript left unmodelled. A message that already names a model keeps it.
+      ...(asString(payload.model) ? { model: asString(payload.model) } : {}),
     };
   },
   render(event, decision): HookOutput {

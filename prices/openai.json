@@ -1,0 +1,26 @@
+{
+  "updated": "2026-12-11",
+  "source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+  "models": [
+    {
+      "id": "gpt-6.3-astra",
+      "match": ["gpt-6.3-astra"],
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite5m": 10,
+      "cacheWrite1h": 20,
+      "fastMultiplier": 2,
+      "usGeoMultiplier": 1.1,
+      "reason": "Standard rates from https://developers.openai.com/api/docs/models/gpt-6.3-astra (unchanged from GPT-6.2 Astra, https://openai.com/index/introducing-gpt-6-3-astra). cacheWrite5m holds the published 30-minute cache-write rate ($10 / 1M) and cacheWrite1h holds the 12-hour write ($20 / 1M). This table has no 30-minute column, and a usage record that does not say which write duration was used is not split. Long context applies to the whole request above 272,000 tokens: input $16, cached input $0.80, 30-minute write $20, 12-hour write $40, output $60. Fast mode is 2x. Regional residency is +10%.",
+      "longContext": {
+        "aboveTokens": 272000,
+        "input": 16,
+        "output": 60,
+        "cacheRead": 0.8,
+        "cacheWrite5m": 20,
+        "cacheWrite1h": 40
+      }
+    }
+  ]
+}

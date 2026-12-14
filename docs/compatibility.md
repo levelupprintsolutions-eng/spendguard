@@ -44,3 +44,21 @@ Claude Code 2.1.331 and older open a dialog at startup when settings name a hook
 Claude Code 2.1.336 applies hooks and a status line from an organization managed in Anthropic's Enterprise Admin Console, including hooks already saved in the console. To deploy spendguard that way, paste the same `hooks` object `spendguard init` writes into the console's managed settings. Use the absolute path to the `spendguard` binary on the machines that will run it, or a path your image already provides. Managed hooks are the ones user and project `disableAllHooks` cannot turn off.
 
 This repository does not ship a console export or a plugin. The local `init` command is unchanged for a developer machine. Cloud sessions still do not read a laptop's `~/.claude/settings.json`. A project `.claude/settings.json`, or the console-managed copy, is what those sessions can see.
+
+## Claude Code 2.1.339 through 2.1.346
+
+Checked December 14, 2026 against the changelog. No Claude Code binary was available here.
+
+- Tool, permission, and Stop hooks now include `model` and `context_window.context_window_size` (2.1.345). spendguard uses `model` only to price a transcript message that has no model of its own. A message that already names a model keeps that id. `context_window_size` is ignored; the token counts in `message.usage` are what get priced.
+- `last_assistant_message` on Stop could previously be an earlier turn's reply when the current turn ended with no text (fixed in 2.1.339). Metering never reads that field. It reads `message.usage` in the JSONL transcript.
+- An async hook that exits 2 is now shown to Claude, and a background hook failure is no longer silent (2.1.345). spendguard's deny and kill path still exits 0 and prints a JSON reason (`continue: false`, or `permissionDecision: "deny"`). A crash on `PreToolUse`, `PermissionRequest`, or `UserPromptSubmit` still fails closed: exit 2 (exit 1 on `PermissionRequest`) and `spendguard hook failed: …` on stderr, which Claude can now surface. `Stop` still exits 0 on a crash. Exit 2 on Stop means keep working.
+- Auto mode ignores approvals from hooks that live on a skill, command, or agent (2.1.345). Settings and plugin hooks still count. `spendguard init` writes `~/.claude/settings.json` or `.claude/settings.json` only. The bundled skill has no hook frontmatter.
+- OpenTelemetry spans now carry each request's cost and `canonical_model` (2.1.345). That is a possible exact-cost source later. This change does not ingest those spans. Hooks remain the only way to refuse a tool.
+
+## Codex CLI 0.177
+
+Checked December 14, 2026 against the Codex changelog and the hooks docs. No Codex binary was available here.
+
+- `-c` / `--config` is limited to legacy keys (0.175.0). `codex cloud` and `codex apply` were removed. The installer, docs, and tests do not use those commands or flags. Cloud runs, if you need them, are `codex exec --cloud`.
+- Agent Plugins can declare hooks in `plugin.json`, trusted by the hook's content hash. A plugin update can leave the hook untrusted so it stops running while tool calls still proceed. spendguard stays in `hooks.json`. `spendguard doctor` (and a non-JSON `spendguard status`) warns when neither the user nor the project hooks file contains a `--spendguard` command.
+- GPT-6.3 Astra is the default model (0.177.3). Its published rates are in `prices/openai.json`, sourced from the model page. A usage record that does not name the cache-write duration is not split between the 30-minute and 12-hour write prices.

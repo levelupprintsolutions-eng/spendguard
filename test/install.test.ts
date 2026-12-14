@@ -6,7 +6,7 @@ import test from "node:test";
 import "./env.js";
 import { parseClaudeVersion, supportsClaudeInterrupt } from "../src/claude-version.js";
 import { parseAdapterId } from "../src/adapters/index.js";
-import { installHooks, invocation, uninstallHooks } from "../src/install.js";
+import { codexHookWarning, installHooks, invocation, uninstallHooks } from "../src/install.js";
 import { isRecord } from "../src/jsonutil.js";
 
 test("Claude install is idempotent and leaves existing hooks in place", () => {
@@ -97,4 +97,22 @@ test("Claude Interrupt is installed only on 2.1.335 and newer", () => {
   assert.equal(missing.hooks.Interrupt, undefined);
   assert.equal(parseAdapterId("grok"), "cursor");
   assert.equal(parseAdapterId("grok-build"), "cursor");
+});
+
+test("doctor warns until the Codex hook is in hooks.json", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-codex-"));
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = dir;
+  try {
+    const missing = codexHookWarning(dir);
+    assert.match(String(missing), /not registered/);
+    assert.match(String(missing), /plugin\.json/);
+    fs.mkdirSync(path.join(dir, ".codex"), { recursive: true });
+    const project = path.join(dir, ".codex", "hooks.json");
+    fs.writeFileSync(project, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ command: "node spendguard.js hook --spendguard --adapter codex" }] }] } }));
+    assert.equal(codexHookWarning(dir), null);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+  }
 });

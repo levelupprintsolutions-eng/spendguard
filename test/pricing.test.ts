@@ -62,8 +62,24 @@ test("priority tier is noted and not given an invented multiplier", () => {
   assert.ok(cost.notes.some((note) => note.includes("priority")));
 });
 
+test("gpt-6.3-astra uses the published per-token rates", () => {
+  const found = findModel(table, "gpt-6.3-astra");
+  assert.equal(found.estimated, false);
+  assert.equal(found.model.id, "gpt-6.3-astra");
+  assert.match(String(found.model.reason), /developers\.openai\.com\/api\/docs\/models\/gpt-6\.3-astra/);
+  const perThousand = (partial: Partial<Usage>) => priceUsage(usage(partial), "gpt-6.3-astra", table).nanoUsd;
+  assert.equal(perThousand({ inputTokens: 1_000 }), usdToNano(0.008));
+  assert.equal(perThousand({ outputTokens: 1_000 }), usdToNano(0.04));
+  assert.equal(perThousand({ cacheReadTokens: 1_000 }), usdToNano(0.0004));
+  assert.equal(perThousand({ cacheWrite5mTokens: 1_000 }), usdToNano(0.01));
+  assert.equal(perThousand({ cacheWrite1hTokens: 1_000 }), usdToNano(0.02));
+  const long = priceUsage(usage({ inputTokens: 272_001 }), "gpt-6.3-astra", table);
+  assert.equal(long.nanoUsd, usdToNano((272_001 / 1_000_000) * 16));
+  assert.ok(long.notes.some((note) => note.includes("long-context")));
+});
+
 test("cache multipliers match the published table", () => {
-  for (const model of table.models) {
+  for (const model of table.models.filter((item) => item.id.startsWith("claude-"))) {
     assert.ok(Math.abs(model.cacheWrite5m / model.input - 1.25) < 1e-9, model.id);
     assert.ok(Math.abs(model.cacheWrite1h / model.input - 2) < 1e-9, model.id);
     const read = model.cacheRead / model.input;

@@ -43,6 +43,21 @@ export function defaultSettingsPath(adapter: AdapterId, scope: "user" | "project
   return scope === "project" ? path.join(cwd, ".cursor", "hooks.json") : path.join(os.homedir(), ".cursor", "hooks.json");
 }
 
+/** Codex plugin hooks are trusted by content hash and can stop running after a plugin update while tools still proceed. */
+export function codexHookWarning(cwd = process.cwd()): string | null {
+  const userPath = defaultSettingsPath("codex", "user", cwd);
+  const projectPath = defaultSettingsPath("codex", "project", cwd);
+  const registered = [userPath, projectPath].some((file) => {
+    try {
+      return fs.readFileSync(file, "utf8").includes("--spendguard");
+    } catch {
+      return false;
+    }
+  });
+  if (registered) return null;
+  return `Codex hook is not registered in ${userPath} or ${projectPath}. Keep spendguard in hooks.json (spendguard init --adapter codex). A Codex plugin that declares the hook in plugin.json can stop running after an update while tool calls still proceed.`;
+}
+
 export function installHooks(options: {
   adapter: AdapterId;
   settingsPath: string;

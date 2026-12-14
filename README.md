@@ -52,7 +52,7 @@ npx spendguard budget set --usd 5
 npx spendguard budget set --daily --usd 20
 ```
 
-`init` merges hooks into `~/.claude/settings.json`. It does not remove hooks you already have. Run it again after you move the install; the hook command uses the absolute path of this CLI.
+`init` merges hooks into `~/.claude/settings.json` (or `.claude/settings.json` with `--project`). It does not write skill, command, or agent frontmatter. Auto mode in Claude Code 2.1.345 ignores approvals from those hooks; settings and plugin hooks still count, which is where spendguard installs. Run `init` again after you move the install; the hook command uses the absolute path of this CLI.
 
 Then start Claude Code in a project. `spendguard status` shows what the hooks have metered. `spendguard sessions` is the same report.
 
@@ -182,7 +182,7 @@ Hooks enforce the cap whether or not the model calls the tool. The skill is a hi
 | Host | Status | What is real |
 | --- | --- | --- |
 | Claude Code | Enforced | Transcript pricing, threshold warnings, hard stop, kill switch, subagent caps |
-| Codex CLI | Partial | `spendguard init --adapter codex` writes `~/.codex/hooks.json`. `PreToolUse` can deny. `Stop` can end the turn with `continue: false`. Spend comes from `PostModelRequest.token_usage` when the field names are recognized (`input_tokens`, `prompt_tokens`, and the usual cache fields). Codex says its transcript format is not stable, so rollout files are not priced. Unrecognized usage stays unknown and does not trip a dollar cap. New hooks do nothing until you trust them with `/hooks`. |
+| Codex CLI | Partial | `spendguard init --adapter codex` writes `~/.codex/hooks.json`. It does not use `codex cloud`, `codex apply`, or `-c`/`--config`. `PreToolUse` can deny. `Stop` can end the turn with `continue: false`. Spend comes from `PostModelRequest.token_usage` when the field names are recognized (`input_tokens`, `prompt_tokens`, and the usual cache fields). Codex says its transcript format is not stable, so rollout files are not priced. Unrecognized usage stays unknown and does not trip a dollar cap. New hooks do nothing until you trust them with `/hooks`. Do not package this hook as a Codex plugin: plugin hooks are trusted by content hash, and an update can stop the hook while tool calls still run. `spendguard doctor` warns when the hooks.json entry is missing. |
 | Grok Build (formerly Cursor) | Partial | `spendguard init --adapter cursor` (or `--adapter grok`) still writes `~/.cursor/hooks.json`. The Agents Window and the Terminal UI both read that file. The kill switch denies the next tool, shell, read, prompt, or subagent. On The X Subscription (Plus, Premium, Super, Ultra), Claude, Gemini, and GPT are billed at API list price from prepaid credit, so this table's dollar figure is that charge. Grok and Composer draw the weekly included pool, which is not dollars, until the pool is gone. Legacy Pro, Pro+, Ultra, and Teams still have two monthly pools. See [docs/compatibility.md](docs/compatibility.md). |
 | OpenClaw | Sample | `adapters/openclaw/` is a hook you can read. It is not installed. Official `model_call_ended` events do not include token counts. `before_agent_run` can return `{ outcome: "block" }`. Confirm `before_tool_call` against the current docs before enabling the sample. |
 
@@ -222,7 +222,7 @@ On the open-source side, the useful follow-ups are narrower:
 2. Find a Cursor usage source. Until the hook payload or a stable local log carries tokens, Cursor dollar caps stay off unless the transcript happens to be Claude-shaped. The kill switch does not have that problem.
 3. Turn the OpenClaw sample into a real plugin once `usageState` is a stable field, and confirm the `before_tool_call` return value.
 4. Tail large transcripts instead of rereading them. The current cache keys off size and mtime, which is enough for a session that appends.
-5. Optional OpenTelemetry export. Claude can emit usage on OTEL, but that stream cannot refuse a tool call. Hooks stay the enforcement point.
+5. Optional OpenTelemetry as an exact-cost source. Claude Code 2.1.345 puts each request's cost and `canonical_model` on its spans. That stream still cannot refuse a tool call, so hooks stay the enforcement point. This repo does not ingest those spans.
 
 ## npm
 

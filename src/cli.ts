@@ -17,6 +17,7 @@ import {
 import { runDemo } from "./demo.js";
 import { handleHook } from "./hook.js";
 import {
+  codexHookWarning,
   defaultSettingsPath,
   installHooks,
   installMcp,
@@ -121,6 +122,7 @@ Usage
   spendguard budget show [--json]
   spendguard budget clear [--daily] [--project] [--session ID]
   spendguard status [--session ID] [--json]
+  spendguard doctor
   spendguard kill [--session ID | --project] [--reason TEXT]
   spendguard resume [--session ID | --project | --all]
   spendguard prices [--json]
@@ -156,6 +158,7 @@ async function main(): Promise<number> {
     if (command === "uninstall") return commandUninstall(args);
     if (command === "budget") return commandBudget(args);
     if (command === "status" || command === "sessions") return commandStatus(args);
+    if (command === "doctor") return commandDoctor(args);
     if (command === "kill") return commandKill(args, true);
     if (command === "resume") return commandKill(args, false);
     if (command === "prices") return commandPrices(args);
@@ -306,7 +309,23 @@ function commandStatus(args: Parsed): number {
     ...(on(args, "all") ? { maxAgeMs: Number.MAX_SAFE_INTEGER, maxFiles: 2000 } : {}),
   });
   console.log(on(args, "json") ? JSON.stringify(report, null, 2) : formatStatus(report));
+  if (!on(args, "json")) warnIfCodexHookMissing();
   return 0;
+}
+
+function commandDoctor(args: Parsed): number {
+  const warning = codexHookWarning(flag(args, "cwd") ?? process.cwd());
+  if (warning) {
+    console.error(`warning: ${warning}`);
+    return 1;
+  }
+  console.log("Codex hook is registered in hooks.json.");
+  return 0;
+}
+
+function warnIfCodexHookMissing(): void {
+  const warning = codexHookWarning();
+  if (warning) console.error(`warning: ${warning}`);
 }
 
 function commandKill(args: Parsed, engage: boolean): number {
