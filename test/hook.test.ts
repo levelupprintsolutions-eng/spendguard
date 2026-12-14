@@ -173,6 +173,89 @@ test("a Grok Build payload with hookEventName is treated as the Cursor adapter",
   assert.deepEqual(json(open.stdout), { permission: "allow" });
 });
 
+test("hook model prices a transcript row that has none, and does not replace one that does", () => {
+  const bare = {
+    type: "assistant",
+    timestamp: "2026-11-22T15:00:00.000Z",
+    message: {
+      id: "m",
+      usage: { input_tokens: 1_000_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  };
+  const without = home();
+  setBudget(without, { kind: "global-session" }, { usd: 2 });
+  const unlabelled = transcript(without, "s.jsonl", [bare]);
+  const fallback = handleHook(
+    claude("PreToolUse", "s", unlabelled, without, { context_window: { context_window_size: 200000 } }),
+    { home: without },
+  );
+  assert.equal(json(fallback.stdout).continue, false);
+
+  const labelled = home();
+  setBudget(labelled, { kind: "global-session" }, { usd: 2 });
+  const haikuRow = {
+    ...bare,
+    message: {
+      ...(bare.message as object),
+      usage: { input_tokens: 100_000, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    },
+  };
+  const haikuFile = transcript(labelled, "s.jsonl", [haikuRow]);
+  const haiku = handleHook(
+    claude("PreToolUse", "s", haikuFile, labelled, {
+      model: "claude-haiku-4-5",
+      context_window: { context_window_size: 200000 },
+    }),
+    { home: labelled },
+  );
+  assert.equal(haiku.exitCode, 0);
+  assert.equal(haiku.stdout, "");
+
+  const named = home();
+  setBudget(named, { kind: "global-session" }, { usd: 2 });
+  const opusFile = transcript(named, "s.jsonl", [assistant("m", 1_000_000)]);
+  const kept = handleHook(
+    claude("PreToolUse", "s", opusFile, named, { model: "claude-haiku-4-5" }),
+    { home: named },
+  );
+  assert.equal(json(kept.stdout).continue, false);
+});
+
+test("Stop does not price last_assistant_message", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 1 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 1_000)]);
+  const result = handleHook(
+    claude("Stop", "s", file, dir, {
+      last_assistant_message: "input_tokens 999999999 output_tokens 999999999",
+      model: "claude-opus-5-5",
+    }),
+    { home: dir },
+  );
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stdout, "");
+});
+
+test("a cap deny stays a readable exit 0, and a crash is fail-closed only on the gate", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 0.01 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 200_000)]);
+  const denied = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  assert.equal(denied.exitCode, 0);
+  const body = json(denied.stdout);
+  assert.equal(body.continue, false);
+  assert.match(String(body.systemMessage), /spendguard/);
+
+  fs.writeFileSync(path.join(dir, "prices.json"), "{ \"models\": \"nope\" }\n");
+  const crashed = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  assert.equal(crashed.exitCode, 2);
+  assert.match(crashed.stderr, /spendguard hook failed/);
+  const stop = handleHook(claude("Stop", "s", file, dir), { home: dir });
+  assert.equal(stop.exitCode, 0);
+  assert.match(stop.stderr, /spendguard hook failed/);
+  assert.equal(stop.stdout, "");
+});
+
 test("a token cap blocks a Claude session", () => {
   const dir = home();
   setBudget(dir, { kind: "global-session" }, { tokens: 50_000 });

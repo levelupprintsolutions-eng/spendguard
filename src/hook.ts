@@ -151,8 +151,8 @@ function ingest(session: SessionRecord, event: NormalizedEvent, now: Date): void
   // SubagentStart runs in the parent, so its transcript_path is the parent
   // conversation. Tagging that file would bill the parent against the subagent.
   const transcriptAgent = event.kind === "subagent_start" || event.kind === "session_start" ? null : (event.agentId ?? null);
-  if (event.transcriptPath) readTranscript(session, event.transcriptPath, transcriptAgent, now);
-  if (event.extraTranscriptPath) readTranscript(session, event.extraTranscriptPath, event.agentId ?? null, now);
+  if (event.transcriptPath) readTranscript(session, event.transcriptPath, transcriptAgent, now, event.model);
+  if (event.extraTranscriptPath) readTranscript(session, event.extraTranscriptPath, event.agentId ?? null, now, event.model);
   if (event.usage && event.usageKey) {
     session.usageEvents[event.usageKey] = {
       agentId: event.agentId ?? null,
@@ -172,7 +172,23 @@ function ingest(session: SessionRecord, event: NormalizedEvent, now: Date): void
   }
 }
 
-function readTranscript(session: SessionRecord, filePath: string, agentId: string | null, now: Date): void {
+function fillMissingModel(
+  messages: Record<string, { model?: string }>,
+  model: string | undefined,
+): void {
+  if (!model) return;
+  for (const message of Object.values(messages)) {
+    if (!message.model) message.model = model;
+  }
+}
+
+function readTranscript(
+  session: SessionRecord,
+  filePath: string,
+  agentId: string | null,
+  now: Date,
+  fallbackModel?: string,
+): void {
   let stat: fs.Stats;
   try {
     stat = fs.statSync(filePath);
@@ -182,6 +198,7 @@ function readTranscript(session: SessionRecord, filePath: string, agentId: strin
   const previous = session.transcripts[filePath];
   if (previous && previous.mtimeMs === stat.mtimeMs && previous.size === stat.size) {
     if (agentId && !previous.agentId) previous.agentId = agentId;
+    fillMissingModel(previous.messages, fallbackModel);
     return;
   }
   let text = "";
@@ -191,6 +208,7 @@ function readTranscript(session: SessionRecord, filePath: string, agentId: strin
     return;
   }
   const parsed = parseTranscript(text, now);
+  fillMissingModel(parsed.messages, fallbackModel);
   session.transcripts[filePath] = {
     mtimeMs: stat.mtimeMs,
     size: stat.size,

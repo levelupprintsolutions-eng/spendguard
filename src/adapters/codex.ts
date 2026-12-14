@@ -42,6 +42,7 @@ export const codexAdapter: AgentAdapter = {
     "Hosted tools such as WebSearch do not run PreToolUse. A turn that only calls those can still spend until Stop.",
     "New hooks stay inactive until you trust them with /hooks, unless you pass --dangerously-bypass-hook-trust.",
     "Add the model to the price table. Unknown ids use the Fable 5.2 fallback and are marked estimated.",
+    "Install writes hooks.json only. Do not move that hook into a Codex plugin.json: a plugin update can leave the hook untrusted while tool calls still run.",
   ],
   hookSpecs: codexHookSpecs,
   normalize(payload): NormalizedEvent | null {
