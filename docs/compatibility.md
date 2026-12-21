@@ -62,3 +62,18 @@ Checked December 14, 2026 against the Codex changelog and the hooks docs. No Cod
 - `-c` / `--config` is limited to legacy keys (0.175.0). `codex cloud` and `codex apply` were removed. The installer, docs, and tests do not use those commands or flags. Cloud runs, if you need them, are `codex exec --cloud`.
 - Agent Plugins can declare hooks in `plugin.json`, trusted by the hook's content hash. A plugin update can leave the hook untrusted so it stops running while tool calls still proceed. spendguard stays in `hooks.json`. `spendguard doctor` (and a non-JSON `spendguard status`) warns when neither the user nor the project hooks file contains a `--spendguard` command.
 - GPT-6.3 Astra is the default model (0.177.3). Its published rates are in `prices/openai.json`, sourced from the model page. A usage record that does not name the cache-write duration is not split between the 30-minute and 12-hour write prices.
+
+## Claude Code 2.1.347 through 2.1.353
+
+Checked December 21, 2026 against the changelog. No Claude Code binary was available here, so these notes are from that changelog, not from running the app.
+
+- 2.1.353: `disableAllHooks` in user settings now wins over a project's `.claude/settings.json`, but not over `settings.local.json`. `spendguard init` writes user settings by default (`~/.claude/settings.json`) and project settings with `--project`. `spendguard doctor` warns when spendguard's Claude hooks are only in the project `.claude/settings.json` and the user settings have `disableAllHooks: true`, because those hooks would not run. User or project `disableAllHooks` does not turn off organization-managed hooks.
+- 2.1.348: `claude -p` warns on stderr when it continues even though a managed hook could not run, timed out, or returned invalid JSON. A managed spendguard hook that fails to start, times out, or prints invalid JSON may not block the tool call in a headless run, so the cap is not enforced for that call. Look for that stderr warning. spendguard's own deny path prints one JSON object. A crash prints no stdout and `spendguard hook failed: …` on stderr. That crash path was not changed.
+- 2.1.349 and 2.1.352: `PostToolUse` can see little or no output, or an empty success, for a command that moves to the background. spendguard does not price `PostToolUse` tool output. Claude usage comes from `message.usage` in the JSONL transcript at `transcript_path`. A `PostToolUse` hook still re-reads that transcript.
+
+## Codex CLI 0.178 through 0.179
+
+Checked December 21, 2026 against the Codex changelog. No Codex binary was available here, so these notes are from that changelog, not from running the app.
+
+- 0.178.0: hook inputs can include opt-in workspace roots, and `codex exec --json` reports hook prompts and subagent activity. spendguard reads the hook fields it already knows and ignores the rest. A payload with extra fields still records `PostModelRequest.token_usage` and can still deny `PreToolUse`.
+- 0.179.0: thread reattach hooks receive per-call host data. spendguard does not install a reattach hook, and unknown fields on the hooks it does install are ignored. No behavior change.

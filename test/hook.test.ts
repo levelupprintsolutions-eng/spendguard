@@ -256,6 +256,55 @@ test("a cap deny stays a readable exit 0, and a crash is fail-closed only on the
   assert.equal(stop.stdout, "");
 });
 
+test("PostToolUse prices the transcript and ignores tool output", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 1 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 300_000)]);
+  const result = handleHook(
+    claude("PostToolUse", "s", file, dir, {
+      tool_response: { stdout: "input_tokens 999999999", stderr: "", interrupted: false },
+      tool_output: "",
+    }),
+    { home: dir },
+  );
+  assert.equal(result.exitCode, 0);
+  const next = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  assert.equal(json(next.stdout).continue, false);
+  JSON.parse(next.stdout);
+});
+
+test("Codex ignores unknown hook fields and still denies from recorded usage", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 1 });
+  handleHook(
+    JSON.stringify({
+      hook_event_name: "PostModelRequest",
+      session_id: "cx-extra",
+      turn_id: "turn-1",
+      model: "claude-opus-5-5",
+      status: "completed",
+      token_usage: { input_tokens: 300_000, output_tokens: 0 },
+      workspace_roots: ["/tmp/extra-root"],
+      host: { reattach: true, call_id: "host-1" },
+    }),
+    { home: dir, adapter: "codex" },
+  );
+  const denied = handleHook(
+    JSON.stringify({
+      hook_event_name: "PreToolUse",
+      session_id: "cx-extra",
+      turn_id: "turn-2",
+      cwd: dir,
+      tool_name: "Bash",
+      workspace_roots: ["/tmp/extra-root"],
+      host_data: { thread: "reattach" },
+    }),
+    { home: dir, adapter: "codex" },
+  );
+  const body = json(denied.stdout);
+  assert.equal(isRecord(body.hookSpecificOutput) && body.hookSpecificOutput.permissionDecision, "deny");
+});
+
 test("a token cap blocks a Claude session", () => {
   const dir = home();
   setBudget(dir, { kind: "global-session" }, { tokens: 50_000 });

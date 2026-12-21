@@ -17,6 +17,7 @@ import {
 import { runDemo } from "./demo.js";
 import { handleHook } from "./hook.js";
 import {
+  claudeProjectHooksWarning,
   codexHookWarning,
   defaultSettingsPath,
   installHooks,
@@ -314,12 +315,14 @@ function commandStatus(args: Parsed): number {
 }
 
 function commandDoctor(args: Parsed): number {
-  const warning = codexHookWarning(flag(args, "cwd") ?? process.cwd());
-  if (warning) {
-    console.error(`warning: ${warning}`);
+  const cwd = flag(args, "cwd") ?? process.cwd();
+  const warnings = [codexHookWarning(cwd), claudeProjectHooksWarning(cwd)].filter((warning) => warning !== null);
+  if (warnings.length > 0) {
+    for (const warning of warnings) console.error(`warning: ${warning}`);
     return 1;
   }
   console.log("Codex hook is registered in hooks.json.");
+  console.log("Claude project hooks are not disabled by user disableAllHooks.");
   return 0;
 }
 

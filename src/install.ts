@@ -58,6 +58,38 @@ export function codexHookWarning(cwd = process.cwd()): string | null {
   return `Codex hook is not registered in ${userPath} or ${projectPath}. Keep spendguard in hooks.json (spendguard init --adapter codex). A Codex plugin that declares the hook in plugin.json can stop running after an update while tool calls still proceed.`;
 }
 
+function fileContainsSpendguard(file: string): boolean {
+  try {
+    return fs.readFileSync(file, "utf8").includes("--spendguard");
+  } catch {
+    return false;
+  }
+}
+
+function userDisablesAllHooks(file: string): boolean {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+    return isRecord(parsed) && parsed.disableAllHooks === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Claude Code 2.1.353: disableAllHooks in user settings wins over a project's
+ * .claude/settings.json, but not over settings.local.json. Hooks that exist
+ * only in the project file then do not run.
+ */
+export function claudeProjectHooksWarning(cwd = process.cwd(), homeDir = os.homedir()): string | null {
+  const userPath = path.join(homeDir, ".claude", "settings.json");
+  const projectPath = path.join(cwd, ".claude", "settings.json");
+  const localPath = path.join(cwd, ".claude", "settings.local.json");
+  if (!fileContainsSpendguard(projectPath)) return null;
+  if (fileContainsSpendguard(userPath) || fileContainsSpendguard(localPath)) return null;
+  if (!userDisablesAllHooks(userPath)) return null;
+  return `Claude hooks are installed only in ${projectPath}, and ${userPath} has disableAllHooks: true. On Claude Code 2.1.353 that user setting wins over the project settings.json, so those hooks do not run. settings.local.json is not overridden. User or project disableAllHooks does not turn off organization-managed hooks.`;
+}
+
 export function installHooks(options: {
   adapter: AdapterId;
   settingsPath: string;
