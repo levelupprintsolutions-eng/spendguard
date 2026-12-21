@@ -6,7 +6,7 @@ import test from "node:test";
 import "./env.js";
 import { parseClaudeVersion, supportsClaudeInterrupt } from "../src/claude-version.js";
 import { parseAdapterId } from "../src/adapters/index.js";
-import { codexHookWarning, installHooks, invocation, uninstallHooks } from "../src/install.js";
+import { claudeProjectHooksWarning, codexHookWarning, installHooks, invocation, uninstallHooks } from "../src/install.js";
 import { isRecord } from "../src/jsonutil.js";
 
 test("Claude install is idempotent and leaves existing hooks in place", () => {
@@ -115,4 +115,30 @@ test("doctor warns until the Codex hook is in hooks.json", () => {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
   }
+});
+
+test("doctor warns when project Claude hooks are disabled by user settings", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-claude-home-"));
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), "spendguard-claude-project-"));
+  fs.mkdirSync(path.join(home, ".claude"), { recursive: true });
+  fs.mkdirSync(path.join(project, ".claude"), { recursive: true });
+  const userSettings = path.join(home, ".claude", "settings.json");
+  const projectSettings = path.join(project, ".claude", "settings.json");
+  const hook = { hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "node spendguard.js hook --spendguard" }] }] } };
+  fs.writeFileSync(projectSettings, JSON.stringify(hook));
+  fs.writeFileSync(userSettings, JSON.stringify({ disableAllHooks: true }));
+  const warning = claudeProjectHooksWarning(project, home);
+  assert.match(String(warning), /disableAllHooks/);
+  assert.match(String(warning), /settings\.local\.json/);
+  assert.match(String(warning), /organization-managed/);
+
+  fs.writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify(hook));
+  assert.equal(claudeProjectHooksWarning(project, home), null);
+
+  fs.unlinkSync(path.join(project, ".claude", "settings.local.json"));
+  fs.writeFileSync(userSettings, JSON.stringify({ disableAllHooks: true, ...hook }));
+  assert.equal(claudeProjectHooksWarning(project, home), null);
+
+  fs.writeFileSync(userSettings, JSON.stringify({ disableAllHooks: false }));
+  assert.equal(claudeProjectHooksWarning(project, home), null);
 });
