@@ -41,6 +41,12 @@ test("longest model prefix wins, including dated snapshots", () => {
   assert.equal(findModel(table, "claude-opus-4").model.id, "claude-opus-4");
   assert.equal(findModel(table, "claude-opus-5").model.id, "claude-opus-5");
   assert.equal(findModel(table, "claude-opus-5-5").model.id, "claude-opus-5-5");
+  assert.equal(findModel(table, "claude-opus-5-6").model.id, "claude-opus-5-6");
+  assert.equal(findModel(table, "claude-opus-5.6").model.id, "claude-opus-5-6");
+  assert.equal(findModel(table, "claude-opus-5-6-20261221").model.id, "claude-opus-5-6");
+  assert.equal(findModel(table, "claude-sonnet-5-6").model.id, "claude-sonnet-5-6");
+  assert.equal(findModel(table, "claude-sonnet-5.6").model.id, "claude-sonnet-5-6");
+  assert.equal(findModel(table, "claude-sonnet-5-6-20261221").model.id, "claude-sonnet-5-6");
   assert.equal(findModel(table, "claude-sonnet-4-20250514").model.id, "claude-sonnet-4");
   assert.equal(findModel(table, "claude-sonnet-5").model.id, "claude-sonnet-5");
   assert.equal(findModel(table, "anthropic/claude-haiku-4-5[1m]").model.id, "claude-haiku-4-5");
@@ -76,6 +82,26 @@ test("gpt-6.3-astra uses the published per-token rates", () => {
   const long = priceUsage(usage({ inputTokens: 272_001 }), "gpt-6.3-astra", table);
   assert.equal(long.nanoUsd, usdToNano((272_001 / 1_000_000) * 16));
   assert.ok(long.notes.some((note) => note.includes("long-context")));
+});
+
+test("Opus 5.6 and Sonnet 5.6 use the published rates, not the 5.x prefix", () => {
+  assert.equal(findModel(table, "claude-opus-5-6").estimated, false);
+  assert.equal(priceUsage(usage({ inputTokens: 1_000_000 }), "claude-opus-5-6", table).nanoUsd, usdToNano(4));
+  assert.equal(priceUsage(usage({ outputTokens: 1_000_000 }), "claude-opus-5.6", table).nanoUsd, usdToNano(20));
+  assert.equal(priceUsage(usage({ cacheWrite5mTokens: 1_000_000 }), "claude-opus-5-6", table).nanoUsd, usdToNano(5));
+  assert.equal(priceUsage(usage({ cacheWrite1hTokens: 1_000_000 }), "claude-opus-5-6", table).nanoUsd, usdToNano(8));
+  assert.equal(priceUsage(usage({ cacheReadTokens: 1_000_000 }), "claude-opus-5-6-20261221", table).nanoUsd, usdToNano(0.2));
+  assert.equal(
+    priceUsage(usage({ inputTokens: 1_000_000, speed: "fast" }), "claude-opus-5-6", table).nanoUsd,
+    usdToNano(8),
+  );
+  assert.equal(priceUsage(usage({ inputTokens: 1_000_000 }), "claude-sonnet-5-6", table).nanoUsd, usdToNano(2));
+  assert.equal(priceUsage(usage({ outputTokens: 1_000_000 }), "claude-sonnet-5.6", table).nanoUsd, usdToNano(10));
+  assert.equal(priceUsage(usage({ cacheWrite5mTokens: 1_000_000 }), "claude-sonnet-5-6", table).nanoUsd, usdToNano(2.5));
+  assert.equal(priceUsage(usage({ cacheWrite1hTokens: 1_000_000 }), "claude-sonnet-5-6", table).nanoUsd, usdToNano(4));
+  assert.equal(priceUsage(usage({ cacheReadTokens: 1_000_000 }), "claude-sonnet-5-6", table).nanoUsd, usdToNano(0.1));
+  assert.equal(findModel(table, "claude-opus-5").model.id, "claude-opus-5");
+  assert.equal(findModel(table, "claude-sonnet-5").model.id, "claude-sonnet-5");
 });
 
 test("cache multipliers match the published table", () => {

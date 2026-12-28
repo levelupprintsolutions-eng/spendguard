@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-09",
+  "updated": "2026-12-28",
   "source": "https://platform.claude.com/docs/en/about-claude/pricing",
   "webSearchUsdPerThousand": 10,
   "batchMultiplier": 0.5,
@@ -7,7 +7,7 @@
     "Rates are USD per 1,000,000 tokens for the first-party Claude API, global list price.",
     "Claude Pro and Max subscriptions are not invoiced from this table. Figures are API-equivalent list price.",
     "A request matches the model row with the longest matching prefix. Dated snapshots such as claude-sonnet-4-5-20250929 match claude-sonnet-4-5.",
-    "Cache writes are 1.25x input for the 5-minute TTL and 2x input for the 1-hour TTL. Cache reads are 0.1x input except where the price page publishes 0.05x (Opus 5.5, Sonnet 5.5) or 0.025x (Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1).",
+    "Cache writes are 1.25x input for the 5-minute TTL and 2x input for the 1-hour TTL. Cache reads are 0.1x input except where the price page publishes 0.05x (Opus 5.6, Sonnet 5.6, Opus 5.5, Sonnet 5.5) or 0.025x (Fable 5.2, Mythos 5.2, Fable 5.1, Mythos 5.1).",
     "Haiku 5.5 longContext replaces every rate on a request whose prompt (input + cache reads + cache writes) is over aboveTokens.",
     "Fast mode, when published, is 2x and stacks with cache multipliers. US inference_geo is 1.1x on Claude 4.6 and later. Batch is 0.5x. The three stack.",
     "Claude 3.5 and Claude 3 rows are the last widely published API list prices, with standard cache multipliers, so older transcripts still price. They are not on the current price page.",
@@ -89,6 +89,17 @@
       "usGeoMultiplier": 1.1
     },
     {
+      "id": "claude-opus-5-6",
+      "match": ["claude-opus-5-6", "claude-opus-5.6"],
+      "input": 4,
+      "output": 20,
+      "cacheWrite5m": 5,
+      "cacheWrite1h": 8,
+      "cacheRead": 0.2,
+      "fastMultiplier": 2,
+      "usGeoMultiplier": 1.1
+    },
+    {
       "id": "claude-opus-5-5",
       "match": ["claude-opus-5-5", "claude-opus-5.5"],
       "input": 4,
@@ -167,6 +178,16 @@
       "cacheWrite5m": 18.75,
       "cacheWrite1h": 30,
       "cacheRead": 1.5
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "match": ["claude-sonnet-5-6", "claude-sonnet-5.6"],
+      "input": 2,
+      "output": 10,
+      "cacheWrite5m": 2.5,
+      "cacheWrite1h": 4,
+      "cacheRead": 0.1,
+      "usGeoMultiplier": 1.1
     },
     {
       "id": "claude-sonnet-5-5",

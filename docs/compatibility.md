@@ -77,3 +77,13 @@ Checked December 21, 2026 against the Codex changelog. No Codex binary was avail
 
 - 0.178.0: hook inputs can include opt-in workspace roots, and `codex exec --json` reports hook prompts and subagent activity. spendguard reads the hook fields it already knows and ignores the rest. A payload with extra fields still records `PostModelRequest.token_usage` and can still deny `PreToolUse`.
 - 0.179.0: thread reattach hooks receive per-call host data. spendguard does not install a reattach hook, and unknown fields on the hooks it does install are ignored. No behavior change.
+
+## Claude Code 2.1.354 through 2.1.358
+
+Checked December 28, 2026 against the changelog and the Claude pricing page. No Claude Code binary was available here.
+
+- 2.1.354 made Claude Opus 5.6 (`claude-opus-5-6`) and Claude Sonnet 5.6 (`claude-sonnet-5-6`) the default Opus and Sonnet on most plans. Their published rates are in `prices/anthropic.json`. Without those rows, `claude-opus-5-6` matched the shorter `claude-opus-5` prefix and `claude-sonnet-5-6` matched `claude-sonnet-5`, which over-billed cache reads.
+- `mcp_tool` hooks can retry and run twice. spendguard installs command hooks, not `mcp_tool` hooks. A command hook that runs twice re-reads the transcript. Message ids are billed once, and a repeated Codex `token_usage` key replaces the earlier event.
+- Managed `PostToolUse` hooks can no longer turn a failed tool call into a success. spendguard's `PostToolUse` hook does not rewrite tool output.
+- The 2.1.353 change that let `SubagentStop` read structured output in `last_assistant_message` was reverted. spendguard never priced that field.
+- `SessionStart` hooks that were skipped when the config folder was read-only run again. spendguard's `SessionStart` hook does not add spend of its own. The next hook still reads the transcript.

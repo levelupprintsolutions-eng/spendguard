@@ -305,6 +305,16 @@ test("Codex ignores unknown hook fields and still denies from recorded usage", (
   assert.equal(isRecord(body.hookSpecificOutput) && body.hookSpecificOutput.permissionDecision, "deny");
 });
 
+test("the same Claude hook run twice does not bill the transcript twice", () => {
+  const dir = home();
+  setBudget(dir, { kind: "global-session" }, { usd: 1 });
+  const file = transcript(dir, "s.jsonl", [assistant("m", 100_000)]);
+  const first = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  const second = handleHook(claude("PreToolUse", "s", file, dir), { home: dir });
+  assert.equal(first.stdout, "");
+  assert.equal(second.stdout, "");
+});
+
 test("a token cap blocks a Claude session", () => {
   const dir = home();
   setBudget(dir, { kind: "global-session" }, { tokens: 50_000 });
